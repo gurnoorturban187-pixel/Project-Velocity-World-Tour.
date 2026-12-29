@@ -4,10 +4,10 @@
 #include "ChaosVehicleMovementComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputActionValue.h"
-#include "Engine/LocalPlayer.h"
 
 AVelocityPlayerCar::AVelocityPlayerCar()
 {
@@ -15,38 +15,65 @@ AVelocityPlayerCar::AVelocityPlayerCar()
 
     ChaseBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("ChaseBoom"));
     ChaseBoom->SetupAttachment(GetRootComponent());
-    ChaseBoom->TargetArmLength = CameraDistance;
     ChaseBoom->bUsePawnControlRotation = false;
     ChaseBoom->bDoCollisionTest = true;
     ChaseBoom->bEnableCameraLag = true;
-    ChaseBoom->CameraLagSpeed = CameraLagSpeed;
     ChaseBoom->bEnableCameraRotationLag = true;
     ChaseBoom->CameraRotationLagSpeed = 7.0f;
-    ChaseBoom->SetRelativeLocation(FVector(0.0f, 0.0f, 135.0f));
-    ChaseBoom->SetRelativeRotation(FRotator(-9.0f, 0.0f, 0.0f));
 
     ChaseCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
     ChaseCamera->SetupAttachment(ChaseBoom, USpringArmComponent::SocketName);
     ChaseCamera->bUsePawnControlRotation = false;
 }
 
-void AVelocityPlayerCar::BeginPlay()
+void AVelocityPlayerCar::OnConstruction(const FTransform& Transform)
 {
-    Super::BeginPlay();
+    Super::OnConstruction(Transform);
 
-    if (APlayerController* PC = Cast<APlayerController>(GetController()))
+    // Apply editable Blueprint defaults in the editor as well as at runtime.
+    if (ChaseBoom)
     {
-        if (ULocalPlayer* LocalPlayer = PC->GetLocalPlayer())
-        {
-            if (UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
-                LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
-            {
-                if (DrivingMappingContext)
-                {
-                    InputSubsystem->AddMappingContext(DrivingMappingContext, 0);
-                }
-            }
-        }
+        ChaseBoom->TargetArmLength = FMath::Max(100.0f, CameraDistance);
+        ChaseBoom->CameraLagSpeed = FMath::Max(0.0f, CameraLagSpeed);
+        ChaseBoom->SetRelativeLocation(FVector(0.0f, 0.0f, CameraHeight));
+        ChaseBoom->SetRelativeRotation(FRotator(CameraPitch, 0.0f, 0.0f));
+    }
+}
+
+void AVelocityPlayerCar::PawnClientRestart()
+{
+    Super::PawnClientRestart();
+
+    // Possession may happen after BeginPlay, so install the local mapping here.
+    AddDrivingMappingContext();
+}
+
+void AVelocityPlayerCar::AddDrivingMappingContext()
+{
+    if (!DrivingMappingContext)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("VelocityPlayerCar: DrivingMappingContext is not assigned."));
+        return;
+    }
+
+    APlayerController* PC = Cast<APlayerController>(GetController());
+    if (!PC)
+    {
+        return;
+    }
+
+    ULocalPlayer* LocalPlayer = PC->GetLocalPlayer();
+    if (!LocalPlayer)
+    {
+        return;
+    }
+
+    UEnhancedInputLocalPlayerSubsystem* InputSubsystem =
+        LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+
+    if (InputSubsystem)
+    {
+        InputSubsystem->AddMappingContext(DrivingMappingContext, 0);
     }
 }
 
@@ -57,7 +84,7 @@ void AVelocityPlayerCar::SetupPlayerInputComponent(UInputComponent* PlayerInputC
     UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(PlayerInputComponent);
     if (!EnhancedInput)
     {
-        UE_LOG(LogTemp, Error, TEXT("VelocityPlayerCar requires Enhanced Input."));
+        UE_LOG(LogTemp, Error, TEXT("VelocityPlayerCar requires an Enhanced Input component."));
         return;
     }
 
@@ -92,20 +119,32 @@ void AVelocityPlayerCar::SetupPlayerInputComponent(UInputComponent* PlayerInputC
 
 void AVelocityPlayerCar::ApplyThrottle(const FInputActionValue& Value)
 {
-    GetVehicleMovementComponent()->SetThrottleInput(Value.Get<float>());
+    if (UChaosVehicleMovementComponent* Movement = GetVehicleMovementComponent())
+    {
+        Movement->SetThrottleInput(FMath::Clamp(Value.Get<float>(), 0.0f, 1.0f));
+    }
 }
 
 void AVelocityPlayerCar::ApplyBrake(const FInputActionValue& Value)
 {
-    GetVehicleMovementComponent()->SetBrakeInput(Value.Get<float>());
+    if (UChaosVehicleMovementComponent* Movement = GetVehicleMovementComponent())
+    {
+        Movement->SetBrakeInput(FMath::Clamp(Value.Get<float>(), 0.0f, 1.0f));
+    }
 }
 
 void AVelocityPlayerCar::ApplySteering(const FInputActionValue& Value)
 {
-    GetVehicleMovementComponent()->SetSteeringInput(Value.Get<float>());
+    if (UChaosVehicleMovementComponent* Movement = GetVehicleMovementComponent())
+    {
+        Movement->SetSteeringInput(FMath::Clamp(Value.Get<float>(), -1.0f, 1.0f));
+    }
 }
 
 void AVelocityPlayerCar::ApplyHandbrake(const FInputActionValue& Value)
 {
-    GetVehicleMovementComponent()->SetHandbrakeInput(Value.Get<bool>());
+    if (UChaosVehicleMovementComponent* Movement = GetVehicleMovementComponent())
+    {
+        Movement->SetHandbrakeInput(Value.Get<bool>());
+    }
 }
